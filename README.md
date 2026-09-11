@@ -1,50 +1,84 @@
 # Logger
 
-### A simple Go logger built on top of Go's log/slog package. This logger outputs logs to the terminal and saves them to daily-partitioned log files.
+A small logger built on Go's `log/slog` package. It writes to the terminal and
+to daily log files under `logs/YYYY/MM/DD.txt`.
 
+Both `log` and `slog` use the same output pipeline.
 
-#### Features
+## Features
 
-- Structured Logging: Utilizes Go's log/slog for structured logging.
-- Terminal Output: Logs are printed to the terminal.
-- Daily Log Files: Logs are saved to files partitioned by day.
+- Structured logging with `slog`
+- Colored terminal output
+- Plain-text daily log files
+- Additional `slog.Handler` and callback outputs
 
+## Installation
 
-#### Installation
 ```bash
- go get github.com/wolke412/logger
+go get github.com/wolke412/logger
 ```
 
-#### Usage
+## Usage
+
 ```go
 package main
 
 import (
-	"github.com/wolke412/logger"
+	"log"
 	"log/slog"
+
+	"github.com/wolke412/logger"
 )
 
 func main() {
-
-	// sets saves directory
 	logger.SetPath("logs")
-
-	// Initialize the logger
 	go logger.Init()
 
-
-	// Any logs ran in your app with log or slog 
-	// will be printedd into your terminal and into
-	// the file;
-
-	// The library will create a new file every day at local 00:00
-
-	// Entries in the terminal are colored;
-	// Entries in files are raw
-
-	// ...
-	slog.Info("Application started", "version", "1.0.0")
-	slog.Error("An error occurred", "error", "something went wrong")
+	log.Print("message from log")
+	slog.Info("message from slog", "version", "1.0.0")
 }
-
 ```
+
+`Init` blocks while waiting for daily rotation, so it should run in a
+goroutine.
+
+## Additional outputs
+
+Register additional outputs before calling `Init`.
+
+```go
+logger.AlsoHandler(handler)
+
+logger.AlsoFunc(func(ctx context.Context, record slog.Record) error {
+	return sendRecord(record)
+})
+```
+
+Additional outputs receive records produced through both `log` and `slog`.
+
+## OpenTelemetry
+
+The OpenTelemetry [`otelslog`](https://pkg.go.dev/go.opentelemetry.io/contrib/bridges/otelslog)
+bridge implements `slog.Handler` and can be registered directly. The provider
+should already contain the exporter and processor required by the application.
+
+```go
+import (
+	"go.opentelemetry.io/contrib/bridges/otelslog"
+	otellog "go.opentelemetry.io/otel/log"
+
+	"github.com/wolke412/logger"
+)
+
+func configureLogs(provider otellog.LoggerProvider) {
+	logger.AlsoHandler(otelslog.NewHandler(
+		"my-service",
+		otelslog.WithLoggerProvider(provider),
+	))
+
+	go logger.Init()
+}
+```
+
+The application remains responsible for flushing and shutting down its
+OpenTelemetry provider.
